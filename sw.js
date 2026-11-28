@@ -1,5 +1,5 @@
 // Bump VERSION whenever you push changes so phones pick up the new build.
-const VERSION = 'gym-buddy-v9';
+const VERSION = 'gym-buddy-v10';
 const CORE = [
   './',
   './index.html',
@@ -27,13 +27,20 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
 
-  // Pages: network first so updates arrive, cache as the offline fallback.
+  // Pages: try the network, but never wait more than 3 seconds.
+  // If the network is slow or down, open the saved copy straight away.
   if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); return res; })
-        .catch(() => caches.match('./index.html'))
-    );
+    e.respondWith((async () => {
+      const cached = await caches.match('./index.html');
+      const network = fetch(req).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); }
+        return res;
+      });
+      if (!cached) return network;
+      const timeout = new Promise(r => setTimeout(() => r(cached), 3000));
+      e.waitUntil(network.catch(() => {}));
+      return Promise.race([network.catch(() => cached), timeout]);
+    })());
     return;
   }
 
